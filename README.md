@@ -73,12 +73,12 @@ You open the receipts folder. You see exactly what happened. You can audit it. Y
 
 **Claude Code / Codex** — Drop `SKILL.md` into your project root or `.claude/skills/`:
 ```bash
-curl -o .claude/skills/receipt-pattern.md https://raw.githubusercontent.com/vincethomas/receipt-pattern/main/SKILL.md
+curl -o .claude/skills/receipt-pattern.md https://raw.githubusercontent.com/vinceglakas/receipt-pattern/main/SKILL.md
 ```
 
 **OpenClaw** — Install as a skill:
 ```bash
-openclaw skill install https://github.com/vincethomas/receipt-pattern
+openclaw skill install https://github.com/vinceglakas/receipt-pattern
 ```
 
 **Any agent** — Just add this to your system prompt:
@@ -141,11 +141,11 @@ Key fields:
 
 The Receipt Pattern gives you visibility. Plain JSON files in a folder. It's simple and it works.
 
-But if you're running agents in production — where you need immutable receipt chains, full-text search across thousands of sessions, automatic rollback execution, and a dashboard your team can actually use — that's what [Steward](https://stewardos.ai) is built for. The Receipt Pattern is the idea; Steward is the infrastructure.
+If you need more — immutable receipt chains, rollback execution, team dashboards, compliance exports — I'm building that infrastructure. Coming soon. Follow along: [@pulsedman](https://x.com/pulsedman).
 
 ---
 
-**By [Vince Thomas](https://stewardos.ai), creator of Steward.**
+**By [Vince Thomas](https://x.com/pulsedman) — building in public.**
 
 ## License
 
