@@ -141,11 +141,11 @@ Key fields:
 
 The Receipt Pattern gives you visibility. Plain JSON files in a folder. It's simple and it works.
 
-If you need more — immutable receipt chains, rollback execution, team dashboards, compliance exports — I'm building that infrastructure. Coming soon. Follow along: [@pulsedman](https://x.com/pulsedman).
+If you need more — immutable receipt chains, rollback execution, team dashboards, compliance exports — I'm building that infrastructure. Coming soon. Follow along: [vinceglakas](https://x.com/vinceglakas).
 
 ---
 
-**By [Vince Thomas](https://x.com/pulsedman) — building in public.**
+**By [Vince Thomas](https://x.com/vinceglakas) — building in public.**
 
 ## License
 
