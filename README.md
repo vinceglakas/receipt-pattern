@@ -137,6 +137,126 @@ Key fields:
 - [`examples/typescript-example.ts`](./examples/typescript-example.ts) — Minimal TypeScript implementation
 - [`examples/python-example.py`](./examples/python-example.py) — Minimal Python implementation
 
+## Audit Trail
+
+The `src/audit.ts` module provides a standalone audit trail you can drop into any project. No external dependencies.
+
+### Core Concepts
+
+- **`ReceiptBuilder`** — Incrementally builds a receipt as your agent performs actions
+- **`AuditTrail`** — High-level manager for storing, querying, and summarizing receipts
+- **`ReceiptStore`** — Pluggable storage interface (in-memory store included, bring your own DB/filesystem)
+
+### Usage
+
+```typescript
+import { ReceiptBuilder, AuditTrail } from './src/audit.js'
+
+// Create an audit trail
+const audit = new AuditTrail()
+
+// Build a receipt during an agent run
+const builder = new ReceiptBuilder('my-agent', 'My Agent', {
+  trigger: 'automated',
+  operatorEmail: 'dev@example.com',
+})
+
+builder.addAction({
+  type: 'file:write',
+  target: 'config.json',
+  summary: 'Updated database connection string',
+  status: 'completed',
+  isRollbackEligible: true,
+  preState: { content: '...original content...' },
+})
+
+// Finalize and store
+const receipt = builder.build()
+await audit.record(receipt)
+
+// Query later
+const all = await audit.list({ status: 'completed' })
+console.log(audit.summarize(receipt))
+```
+
+### Custom Storage
+
+Implement the `ReceiptStore` interface to persist receipts anywhere:
+
+```typescript
+import type { ReceiptStore, Receipt } from './src/audit.js'
+
+class PostgresReceiptStore implements ReceiptStore {
+  async save(receipt: Receipt) { /* INSERT INTO receipts ... */ }
+  async load(id: string) { /* SELECT FROM receipts WHERE id = ... */ }
+  async list(filter?) { /* SELECT FROM receipts WHERE ... */ }
+}
+
+const audit = new AuditTrail(new PostgresReceiptStore())
+```
+
+See [`examples/audit-example.ts`](./examples/audit-example.ts) for a full working example.
+
+## Rollback
+
+The `src/rollback.ts` module lets you reverse agent actions using pre-state captured in receipts.
+
+### How It Works
+
+1. **Before** a mutating action, capture the pre-state with `capturePreState()`
+2. Store the pre-state in the action record (via `ReceiptBuilder.addAction()`)
+3. When rollback is needed, the `RollbackEngine` processes actions in reverse order
+4. Each action type has a handler that knows how to reverse it
+
+### Built-in Handlers
+
+| Action Type | Rollback Behavior |
+|---|---|
+| `db:write` | Returns pre-state rows for the caller to restore |
+| `file:write` | Returns original file content to write back |
+| `email:send` | Generates a correction email draft (can't unsend) |
+
+### Usage
+
+```typescript
+import { RollbackEngine, capturePreState } from './src/rollback.js'
+
+const engine = new RollbackEngine()
+
+// Register custom handlers for your domain
+engine.register('stripe:charge', async (action) => {
+  const refund = await stripe.refunds.create({ charge: action.target })
+  return { refundId: refund.id }
+})
+
+// Dry run first — see what would happen
+const preview = await engine.execute(receipt, { dryRun: true })
+console.log(engine.summarize(preview))
+
+// Execute for real
+const result = await engine.execute(receipt)
+console.log(engine.summarize(result))
+// ✅ Rollback complete
+// Reversed: 3 actions
+//   - [db:write] invoices → reversed
+//   - [email:send] customer@acme.com → reversed
+//   - [stripe:charge] ch_abc123 → reversed
+// Skipped: 1
+//   - [log:write] audit.log → not_eligible
+```
+
+### Options
+
+```typescript
+// Only roll back specific actions
+await engine.execute(receipt, { actionIds: ['act_123', 'act_456'] })
+
+// Dry run
+await engine.execute(receipt, { dryRun: true })
+```
+
+See [`examples/rollback-example.ts`](./examples/rollback-example.ts) for a full working example.
+
 ## Beyond the Pattern
 
 The Receipt Pattern gives you visibility. Plain JSON files in a folder. It's simple and it works.
