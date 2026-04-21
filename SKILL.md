@@ -1,10 +1,15 @@
-# Receipt Pattern — Agent Skill
+---
+name: receipt-pattern
+description: "Writes structured JSON receipts after agent sessions that include file writes, API mutations, database changes, deployments, or shell commands with side effects. Validates receipts against receipt-schema.json with support for anomaly tracking and rollback eligibility. Use when writing files, calling mutating APIs, modifying databases, deploying infrastructure, sending emails or notifications, or executing shell commands with side effects."
+---
 
-You MUST write a receipt after every session that includes significant actions.
+# Receipt Pattern
 
-## When to Write a Receipt
+Write a structured JSON receipt after every session that includes significant actions.
 
-Write a receipt when your session includes ANY of:
+## Trigger Conditions
+
+Write a receipt when the session includes ANY of:
 - File writes, deletions, or renames
 - API calls that mutate state (POST, PUT, DELETE, PATCH)
 - Database writes or schema changes
@@ -12,131 +17,71 @@ Write a receipt when your session includes ANY of:
 - Deployments or infrastructure changes
 - Shell commands with side effects
 
-Do NOT write receipts for read-only operations (file reads, GET requests, db queries, linting, grepping).
+Skip receipts for read-only operations (file reads, GET requests, db queries, linting, grepping).
 
-## Receipt Location
+## Workflow
 
+### 1. Check Prior Receipts at Session Start
+
+```bash
+ls receipts/ 2>/dev/null | tail -5
 ```
-receipts/YYYY-MM-DD-HH-MM-SS-[action-type].json
-```
 
-Example: `receipts/2026-03-05-14-35-22-file-write.json`
+Read the most recent receipt for session continuity.
 
-Use the primary action type. Create the `receipts/` directory if it doesn't exist.
+### 2. Track Actions During Session
 
-## Receipt Schema
+For each significant action, record:
+- `sequence`: execution order starting at 1
+- `type`: `file:write`, `file:delete`, `api:call`, `db:write`, `email:send`, `deploy`, or `shell:exec`
+- `target`: file path, URL, table name
+- `summary`: plain English — "Wrote 142 lines to src/index.ts" not "fs.writeFileSync called"
+- `status`: `success`, `failed`, or `anomaly`
+- `isRollbackEligible`: `true` for file writes/deletes (restorable from git), `false` for sent emails, API calls, deployments
+- `durationMs` and `timestamp` (ISO 8601)
+
+Flag anomalies when anything unexpected occurs (file already existed, non-200 API response, retries needed).
+
+### 3. Write Receipt as Final Session Action
+
+Save to `receipts/YYYY-MM-DD-HH-MM-SS-[action-type].json`. Create the `receipts/` directory if needed.
 
 ```json
 {
-  "id": "rcpt_<unix_timestamp>_<6_char_hex>",
-  "agentId": "<your agent name>",
-  "sessionId": "<session identifier>",
-  "timestamp": "<ISO 8601>",
-  "trigger": "manual | scheduled | webhook",
-  "status": "completed | failed | partial | rolled_back",
-  "durationMs": 0,
-  "actions": [
-    {
-      "sequence": 1,
-      "type": "file:write | file:delete | api:call | db:write | email:send | deploy | shell:exec",
-      "target": "<file path, URL, table name, etc.>",
-      "summary": "<plain English: what happened>",
-      "status": "success | failed | anomaly",
-      "isRollbackEligible": true,
-      "durationMs": 0,
-      "timestamp": "<ISO 8601>"
-    }
-  ],
-  "anomalies": [
-    {
-      "actionSequence": 1,
-      "detail": "<what was unexpected>"
-    }
-  ],
+  "id": "rcpt_1709641200_a3f8b2",
+  "agentId": "claude-code",
+  "sessionId": "sess_20260305_143200",
+  "timestamp": "2026-03-05T14:35:22.847Z",
+  "trigger": "manual",
+  "status": "completed",
+  "durationMs": 12847,
+  "actions": [{
+    "sequence": 1,
+    "type": "file:write",
+    "target": "src/auth/middleware.ts",
+    "summary": "Added rate limiting middleware — 100 req/min per IP",
+    "status": "success",
+    "isRollbackEligible": true,
+    "durationMs": 340,
+    "timestamp": "2026-03-05T14:35:10.102Z"
+  }],
+  "anomalies": [],
   "rollbackAvailable": false,
   "sdkVersion": "receipt-pattern/1.0.0"
 }
 ```
 
-## Rules
+Set `rollbackAvailable: true` only when ALL actions are rollback-eligible. See [receipt-schema.json](receipt-schema.json) for the full validation schema.
 
-1. **Sequence matters.** Number actions in the order they occurred.
-2. **Summaries are plain English.** "Wrote 142 lines to src/index.ts" not "fs.writeFileSync called".
-3. **Mark anomalies.** If anything unexpected happened (file already existed, API returned non-200, retries needed), add it to `anomalies[]`.
-4. **Rollback eligibility.** `isRollbackEligible: true` for file writes/deletes (can restore from git). `false` for sent emails, API calls, deployments.
-5. **`rollbackAvailable`** is `true` only if ALL actions are rollback-eligible.
-6. **Always write the receipt as your LAST action** before ending the session.
+### 4. Report Receipt Path
 
-## At Session Start
+Mention the receipt file path in the final session message.
 
-Check for existing receipts:
-```bash
-ls receipts/ 2>/dev/null | tail -5
-```
+## Examples
 
-If recent receipts exist, read the most recent one to understand what the last session did. This provides continuity.
-
-## TypeScript Template
-
-```typescript
-import { writeFileSync, mkdirSync, existsSync } from 'fs';
-
-interface ReceiptAction {
-  sequence: number;
-  type: string;
-  target: string;
-  summary: string;
-  status: 'success' | 'failed' | 'anomaly';
-  isRollbackEligible: boolean;
-  durationMs: number;
-  timestamp: string;
-}
-
-interface Receipt {
-  id: string;
-  agentId: string;
-  sessionId: string;
-  timestamp: string;
-  trigger: string;
-  status: 'completed' | 'failed' | 'partial' | 'rolled_back';
-  durationMs: number;
-  actions: ReceiptAction[];
-  anomalies: { actionSequence: number; detail: string }[];
-  rollbackAvailable: boolean;
-  sdkVersion: string;
-}
-
-function writeReceipt(receipt: Receipt): void {
-  if (!existsSync('receipts')) mkdirSync('receipts', { recursive: true });
-  const ts = new Date().toISOString().replace(/[T:]/g, '-').replace(/\..+/, '');
-  const mainType = receipt.actions[0]?.type.replace(':', '-') ?? 'unknown';
-  const path = `receipts/${ts}-${mainType}.json`;
-  writeFileSync(path, JSON.stringify(receipt, null, 2));
-}
-```
-
-## Python Template
-
-```python
-import json, os, time, secrets
-from datetime import datetime, timezone
-
-def write_receipt(receipt: dict) -> str:
-    os.makedirs("receipts", exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H-%M-%S")
-    main_type = receipt["actions"][0]["type"].replace(":", "-") if receipt["actions"] else "unknown"
-    path = f"receipts/{ts}-{main_type}.json"
-    with open(path, "w") as f:
-        json.dump(receipt, f, indent=2)
-    return path
-
-def make_receipt_id() -> str:
-    return f"rcpt_{int(time.time())}_{secrets.token_hex(3)}"
-```
-
-## Completion Signal
-
-Before ending ANY session that performed significant actions:
-1. Compile all actions into a receipt
-2. Write the receipt file
-3. Mention the receipt path in your final message
+See [examples/](examples/) for complete implementations:
+- [receipt.example.json](examples/receipt.example.json) — sample multi-action receipt
+- [typescript-example.ts](examples/typescript-example.ts) — TypeScript receipt writer
+- [python-example.py](examples/python-example.py) — Python receipt writer
+- [audit-example.ts](examples/audit-example.ts) — audit trail implementation
+- [rollback-example.ts](examples/rollback-example.ts) — rollback pattern
